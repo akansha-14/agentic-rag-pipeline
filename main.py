@@ -2,6 +2,7 @@ from pathlib import Path
 from vector_utils import build_vocabulary, text_to_vector
 from retriever import VectorRetriever, calculate_precision_at_k, calculate_reciprocal_rank
 from context_builder import build_context
+from generator import generate_answer
 
 # Define documents folder location
 DOCUMENTS_DIR = Path("documents")
@@ -48,6 +49,42 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, chunk_overlap: int = CHU
         start += step
 
     return chunks
+
+
+def answer_question(retriever: VectorRetriever, question: str, top_k: int = 2) -> dict:
+    """
+    Executes the full RAG pipeline for a user question:
+    Question -> Retrieval -> Context Preparation -> Gemini Generation
+    """
+    print("=" * 70)
+    print(f"RAG Question: \"{question}\"")
+    print("=" * 70)
+
+    # 1. Retrieve top-k chunks with score threshold to filter irrelevant chunks
+    retrieved_chunks = retriever.retrieve(question, top_k=top_k, score_threshold=0.0)
+    print(f"Retrieved {len(retrieved_chunks)} relevant chunk(s).")
+    for r in retrieved_chunks:
+        print(f"  - [{r['source_document']} | {r['chunk_id']}] (Score: {r['score']:.4f})")
+
+    # 2. Context Preparation
+    context = build_context(retrieved_chunks)
+    print("\nPrepared Context Preview:")
+    print("-" * 50)
+    print(context)
+    print("-" * 50)
+
+    # 3. Generate Answer using Gemini API (or safe fallback if context is empty)
+    print("\nGenerating grounded answer via Gemini API...")
+    answer = generate_answer(question=question, context=context)
+    print(f"\nGenerated Answer:\n{answer}")
+    print("=" * 70 + "\n")
+
+    return {
+        "question": question,
+        "retrieved_chunks": retrieved_chunks,
+        "context": context,
+        "answer": answer,
+    }
 
 
 def run_pipeline():
@@ -199,6 +236,19 @@ def run_pipeline():
     print(f"Mean Reciprocal Rank (MRR): {mrr:.4f} (1.0 = target always ranked #1)")
     print(f"Average Precision@{K}:       {mean_precision:.4f}")
     print("=" * 70 + "\n")
+
+    # Step 8: Milestone 5 — Full RAG Flow: Question -> Retrieval -> Context -> Gemini Generation
+    print("=" * 70)
+    print("Milestone 5: End-to-End RAG Answer Generation Demonstration")
+    print("=" * 70 + "\n")
+
+    # Scenario A: In-domain question with relevant documents in knowledge base
+    rag_query = "What is the difference between keyword retrieval and semantic retrieval?"
+    answer_question(retriever, rag_query, top_k=2)
+
+    # Scenario B: Out-of-vocabulary question (verifying zero-match handling without calling Gemini)
+    unmatched_query = "xylophone quantum dinosaur pterodactyl"
+    answer_question(retriever, unmatched_query, top_k=2)
 
 
 if __name__ == "__main__":
