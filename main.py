@@ -3,6 +3,8 @@ from vector_utils import build_vocabulary, text_to_vector
 from retriever import VectorRetriever, calculate_precision_at_k, calculate_reciprocal_rank
 from context_builder import build_context
 from generator import generate_answer
+from critic import evaluate_answer
+from agent import run_agent_loop
 
 # Define documents folder location
 DOCUMENTS_DIR = Path("documents")
@@ -77,6 +79,17 @@ def answer_question(retriever: VectorRetriever, question: str, top_k: int = 2) -
     print("\nGenerating grounded answer via Gemini API...")
     answer = generate_answer(question=question, context=context)
     print(f"\nGenerated Answer:\n{answer}")
+
+    # 4. Evaluate Answer using Critic (Milestone 6)
+    print("\nEvaluating answer via Critic...")
+    critic_result = evaluate_answer(question=question, context=context, answer=answer)
+    print("\nCritic Evaluation Result:")
+    print(f"  - Decision:    {critic_result['decision'].upper()}")
+    print(f"  - Score:       {critic_result['score']:.2f}")
+    print(f"  - Relevant:    {critic_result['relevant']}")
+    print(f"  - Grounded:    {critic_result['grounded']}")
+    print(f"  - Complete:    {critic_result['complete']}")
+    print(f"  - Feedback:    {critic_result['feedback']}")
     print("=" * 70 + "\n")
 
     return {
@@ -84,6 +97,7 @@ def answer_question(retriever: VectorRetriever, question: str, top_k: int = 2) -
         "retrieved_chunks": retrieved_chunks,
         "context": context,
         "answer": answer,
+        "critic_result": critic_result,
     }
 
 
@@ -237,9 +251,9 @@ def run_pipeline():
     print(f"Average Precision@{K}:       {mean_precision:.4f}")
     print("=" * 70 + "\n")
 
-    # Step 8: Milestone 5 — Full RAG Flow: Question -> Retrieval -> Context -> Gemini Generation
+    # Step 8: Milestone 6 — Single-Pass RAG with Critic Evaluation
     print("=" * 70)
-    print("Milestone 5: End-to-End RAG Answer Generation Demonstration")
+    print("Milestone 6: Single-Pass RAG with Answer Generation & Critic Evaluation")
     print("=" * 70 + "\n")
 
     # Scenario A: In-domain question with relevant documents in knowledge base
@@ -249,6 +263,33 @@ def run_pipeline():
     # Scenario B: Out-of-vocabulary question (verifying zero-match handling without calling Gemini)
     unmatched_query = "xylophone quantum dinosaur pterodactyl"
     answer_question(retriever, unmatched_query, top_k=2)
+
+    # Step 9: Milestone 7 — Agentic Retrieval Loop with Query Refinement & Self-Correction
+    print("=" * 70)
+    print("Milestone 7: Agentic Retrieval Loop (Autonomous Self-Correction)")
+    print("=" * 70 + "\n")
+
+    agent_query = "What is keyword retrieval and how does BM25 find documents?"
+    print(f"User Goal: \"{agent_query}\"\n")
+    agent_result = run_agent_loop(retriever, agent_query, top_k=2, max_attempts=3)
+
+    print("Agentic Execution Summary:")
+    print(f"  - Final Decision:    {agent_result['decision']}")
+    print(f"  - Total Attempts:    {agent_result['total_attempts']}")
+    print(f"  - Final Answer:\n{agent_result['final_answer']}\n")
+
+    print("Structured Execution Trace:")
+    for trace in agent_result["execution_trace"]:
+        print(f"  [Attempt {trace['attempt']}]")
+        print(f"    - Query Used:         \"{trace['retrieval_query']}\"")
+        print(f"    - Chunks Retrieved:   {trace['chunks_retrieved']}")
+        print(f"    - Decision:           {trace['decision']}")
+        print(f"    - Critic Score:       {trace['critic_evaluation'].get('score', 0.0):.2f}")
+        print(f"    - Critic Feedback:    {trace['critic_evaluation'].get('feedback', '')}")
+        if trace["refined_query"]:
+            print(f"    - Next Refined Query: \"{trace['refined_query']}\"")
+        print("  " + "-" * 50)
+    print("=" * 70 + "\n")
 
 
 if __name__ == "__main__":
