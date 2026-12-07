@@ -109,6 +109,20 @@ Every run produces an audit trail recording each attempt:
 
 ---
 
+## Milestone 8: Evaluation & Benchmarking
+
+`evaluator.py` benchmarks **Traditional (Single-Pass) RAG** against **Agentic RAG** on the same set of answerable and out-of-domain queries (`DEFAULT_BENCHMARK_CASES`).
+
+### Measured Metrics
+- **Retrieval Hit Rate**: Fraction of answerable queries that retrieved the expected source document.
+- **Mean Reciprocal Rank (MRR)** & **Precision@K**: Measures ranking quality using the retrieval evaluation utilities in `retriever.py`.
+- **Grounded Rate**: Percentage of responses verified by the Critic as strictly supported by retrieved context.
+- **Acceptance Rate (Answerable)**: How often answerable queries achieve an `ACCEPT` decision.
+- **Abstention Accuracy (Out-of-Domain)**: How often unanswerable / out-of-vocabulary queries correctly trigger `ABSTAIN` without hallucination.
+- **Average Critic Score, Attempts & Latency**: Tracks quality gains vs. retry cost (`avg_attempts` and `avg_latency_ms`).
+
+---
+
 ## Project Structure
 
 - `documents/` — Raw text documents forming the knowledge base.
@@ -122,11 +136,13 @@ Every run produces an audit trail recording each attempt:
   - `decision_maker.py` — Rule-based interpreter for Critic evaluations.
   - `query_refiner.py` — Autonomous search query reformulator.
   - `agent_loop.py` — Multi-attempt orchestration loop with best-candidate tracking and execution tracing.
-- `main.py` — End-to-end executable pipeline integrating ingestion, retrieval benchmarks, single-pass RAG, and agentic loop.
+- `evaluator.py` — End-to-end benchmark runner comparing Traditional vs. Agentic RAG across retrieval, groundedness, acceptance, abstention, and latency metrics.
+- `main.py` — End-to-end executable pipeline integrating ingestion, retrieval benchmarks, single-pass RAG, agentic loop, and Milestone 8 comparison.
 - `test_context_builder.py` — Unit tests for context formatting and edge cases.
 - `test_generator.py` — Mock unit tests for answer generation without API calls.
 - `test_critic.py` — Mock unit tests for the Critic component.
 - `test_agent.py` — Comprehensive mock unit tests for the Agentic loop, decision maker, and query refiner.
+- `test_evaluator.py` — Mock unit tests for the Milestone 8 evaluation and benchmark comparison module.
 
 ---
 
@@ -146,7 +162,7 @@ python main.py
 ```
 
 ### 3. Run All Unit Tests
-Run the entire 31-test suite (all tests use mocks; zero API quota consumed):
+Run the entire 36-test suite (all tests use mocks; zero API quota consumed):
 ```powershell
-python test_context_builder.py; python test_generator.py; python test_critic.py; python test_agent.py
+python test_context_builder.py; python test_generator.py; python test_critic.py; python test_agent.py; python test_evaluator.py
 ```

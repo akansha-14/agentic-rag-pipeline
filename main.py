@@ -5,6 +5,7 @@ from context_builder import build_context
 from generator import generate_answer
 from critic import evaluate_answer
 from agent import run_agent_loop
+from evaluator import compare_pipelines, format_comparison_report, DEFAULT_BENCHMARK_CASES
 
 # Define documents folder location
 DOCUMENTS_DIR = Path("documents")
@@ -289,6 +290,27 @@ def run_pipeline():
         if trace["refined_query"]:
             print(f"    - Next Refined Query: \"{trace['refined_query']}\"")
         print("  " + "-" * 50)
+    print("=" * 70 + "\n")
+
+    # Step 10: Milestone 8 — End-to-End Evaluation & Benchmark Comparison
+    print("=" * 70)
+    print("Milestone 8: End-to-End Evaluation (Traditional vs. Agentic RAG)")
+    print("=" * 70 + "\n")
+
+    comparison = compare_pipelines(
+        retriever=retriever,
+        benchmark_cases=DEFAULT_BENCHMARK_CASES,
+        top_k=2,
+        max_attempts=3,
+    )
+    print(format_comparison_report(comparison))
+    print("\nPer-Case Breakdown (Agentic RAG):")
+    for case in comparison["agentic"]["case_results"]:
+        print(
+            f"  - {case['id']:<24} | Decision: {case['decision']:<7} | "
+            f"Attempts: {case['attempts']} | Score: {case['critic_score']:.2f} | "
+            f"Grounded: {case['grounded']}"
+        )
     print("=" * 70 + "\n")
 
 
