@@ -20,6 +20,7 @@ from google.genai import types
 from pydantic import BaseModel, Field, ValidationError
 from context_builder import NO_CONTEXT_MESSAGE
 from generator import INSUFFICIENT_CONTEXT_RESPONSE, DEFAULT_MODEL
+from telemetry import record_llm_call, record_llm_response
 
 # Automatically load environment variables from .env if present
 load_dotenv()
@@ -164,6 +165,7 @@ def evaluate_answer(
 
     # 5. Call Gemini API
     try:
+        record_llm_call("critic")
         response = client.models.generate_content(
             model=selected_model,
             contents=critic_prompt,
@@ -173,6 +175,7 @@ def evaluate_answer(
                 response_mime_type="application/json",
             ),
         )
+        record_llm_response("critic", response)
 
         if not response or not response.text:
             return CriticResult(

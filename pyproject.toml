@@ -1,0 +1,16 @@
+[project]
+name = "agentic-rag-pipeline"
+version = "0.8.0"
+description = "From-scratch Agentic RAG pipeline in pure Python and Gemini API with Critic evaluation, query refinement, and empirical benchmarking."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "google-genai>=2.33.0",
+    "python-dotenv>=1.0.0",
+    "pydantic>=2.10.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-v"

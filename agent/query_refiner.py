@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from generator import DEFAULT_MODEL
+from telemetry import record_llm_call, record_llm_response
 
 # Automatically load environment variables from .env if present
 load_dotenv()
@@ -78,6 +79,7 @@ def refine_query(
     )
 
     try:
+        record_llm_call("refiner")
         response = client.models.generate_content(
             model=selected_model,
             contents=prompt,
@@ -86,6 +88,7 @@ def refine_query(
                 temperature=0.2,
             ),
         )
+        record_llm_response("refiner", response)
 
         if response and response.text:
             cleaned = response.text.strip().strip('"').strip("'")

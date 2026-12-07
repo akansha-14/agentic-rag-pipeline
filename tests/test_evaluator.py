@@ -14,6 +14,7 @@ from evaluator import (
     format_comparison_report,
     run_traditional_rag,
     run_agentic_rag,
+    calculate_key_fact_recall,
 )
 from generator import INSUFFICIENT_CONTEXT_RESPONSE
 
@@ -241,6 +242,188 @@ class TestEvaluator(unittest.TestCase):
         report = evaluate_pipeline("Faulty RAG", bad_runner, self.mock_retriever, ood_only)
         self.assertEqual(report["metrics"]["abstention_accuracy"], 0.0)
         self.assertEqual(report["metrics"]["grounded_rate"], 0.0)
+
+    def test_key_fact_recall_calculation(self):
+        """Verify deterministic key-fact recall and refusal/error guards."""
+        facts = ["BM25", "saturation", "length normalization"]
+        self.assertAlmostEqual(
+            calculate_key_fact_recall("BM25 uses term-frequency saturation.", facts),
+            2 / 3,
+            places=4,
+        )
+        self.assertEqual(calculate_key_fact_recall(INSUFFICIENT_CONTEXT_RESPONSE, facts), 0.0)
+        self.assertEqual(calculate_key_fact_recall("API Error: Timeout", facts), 0.0)
+        self.assertEqual(calculate_key_fact_recall("Any text", []), 0.0)
+
+    def test_score_increase_alone_does_not_count_as_retrieval_improvement(self):
+        """Verify refinement improvement requires better chunk rank/recall, not just higher cosine score."""
+        cases = [
+            {
+                "id": "score_trap",
+                "category": "paraphrased",
+                "query": "Explain BM25",
+                "expected_sources": ["advanced_retrieval_techniques.txt"],
+                "expected_chunks": ["advanced_retrieval_techniques.txt_chunk_2"],
+                "answerable": True,
+                "key_facts": ["saturation"],
+            }
+        ]
+
+        def runner_score_only(ret, q, top_k=2, client=None, model=None):
+            return {
+                "query": q,
+                "answer": "BM25 uses saturation.",
+                "decision": "ACCEPT",
+                "attempts": 2,
+                "refined_queries": ["BM25 algorithm"],
+                "retrieved_sources": ["advanced_retrieval_techniques.txt"],
+                "retrieved_chunk_ids": ["advanced_retrieval_techniques.txt_chunk_1"],  # Still wrong chunk!
+                "attempt_history": [
+                    {
+                        "attempt": 1,
+                        "query": q,
+                        "chunk_ids": ["advanced_retrieval_techniques.txt_chunk_1"],
+                        "sources": ["advanced_retrieval_techniques.txt"],
+                        "chunk_scores": [0.25],
+                        "top_score": 0.25,
+                    },
+                    {
+                        "attempt": 2,
+                        "query": "BM25 algorithm",
+                        "chunk_ids": ["advanced_retrieval_techniques.txt_chunk_1"],
+                        "sources": ["advanced_retrieval_techniques.txt"],
+                        "chunk_scores": [0.65],  # Score went up, rank/chunk did NOT!
+                        "top_score": 0.65,
+                    },
+                ],
+                "critic_evaluation": {"relevant": True, "grounded": True, "score": 0.90},
+                "usage": {
+                    "generator_calls": 2,
+                    "critic_calls": 2,
+                    "refiner_calls": 1,
+                    "total_calls": 5,
+                    "prompt_tokens": 500,
+                    "completion_tokens": 100,
+                    "total_tokens": 600,
+                },
+                "latency_ms": 150.0,
+            }
+
+        report = evaluate_pipeline("Agentic", runner_score_only, self.mock_retriever, cases, top_k=2)
+        m = report["metrics"]
+        self.assertEqual(m["retrieval_hit_rate"], 1.0)  # Doc hit
+        self.assertEqual(m["chunk_hit_rate"], 0.0)      # Chunk missed!
+        self.assertEqual(m["refinement_chunk_improvement_rate"], 0.0)
+        self.assertEqual(m["refinement_score_delta"], 0.40)
+
+    def test_category_breakdown_percentiles_and_token_aggregation(self):
+        """Verify category metrics, P50/P95 latencies, and per-role API/token summaries."""
+        cases = [
+            {
+                "id": "c1",
+                "category": "straightforward",
+                "query": "Q1",
+                "expected_sources": ["d1.txt"],
+                "expected_chunks": ["d1.txt_chunk_1"],
+                "answerable": True,
+                "key_facts": ["fact1", "fact2"],
+            },
+            {
+                "id": "c2",
+                "category": "paraphrased",
+                "query": "Q2",
+                "expected_sources": ["d2.txt"],
+                "expected_chunks": ["d2.txt_chunk_2"],
+                "answerable": True,
+                "key_facts": ["fact3"],
+            },
+            {
+                "id": "c3",
+                "category": "unanswerable",
+                "query": "Q3",
+                "expected_sources": [],
+                "expected_chunks": [],
+                "answerable": False,
+                "key_facts": [],
+            },
+        ]
+
+        outputs = iter([
+            {
+                "query": "Q1",
+                "answer": "Answer has fact1 and fact2.",
+                "decision": "ACCEPT",
+                "attempts": 1,
+                "refined_queries": [],
+                "retrieved_sources": ["d1.txt"],
+                "retrieved_chunk_ids": ["d1.txt_chunk_1"],
+                "attempt_history": [{"attempt": 1, "chunk_ids": ["d1.txt_chunk_1"], "chunk_scores": [0.8], "top_score": 0.8}],
+                "critic_evaluation": {"relevant": True, "grounded": True, "score": 0.9},
+                "usage": {"generator_calls": 1, "critic_calls": 1, "refiner_calls": 0, "total_calls": 2, "prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+                "latency_ms": 100.0,
+            },
+            {
+                "query": "Q2",
+                "answer": "Answer has fact3.",
+                "decision": "ACCEPT",
+                "attempts": 2,
+                "refined_queries": ["Q2 refined"],
+                "retrieved_sources": ["d2.txt"],
+                "retrieved_chunk_ids": ["d2.txt_chunk_2"],
+                "attempt_history": [
+                    {"attempt": 1, "chunk_ids": ["d2.txt_chunk_1"], "chunk_scores": [0.2], "top_score": 0.2},
+                    {"attempt": 2, "chunk_ids": ["d2.txt_chunk_2"], "chunk_scores": [0.7], "top_score": 0.7},
+                ],
+                "critic_evaluation": {"relevant": True, "grounded": True, "score": 0.95},
+                "usage": {"generator_calls": 2, "critic_calls": 2, "refiner_calls": 1, "total_calls": 5, "prompt_tokens": 300, "completion_tokens": 60, "total_tokens": 360},
+                "latency_ms": 500.0,
+            },
+            {
+                "query": "Q3",
+                "answer": INSUFFICIENT_CONTEXT_RESPONSE,
+                "decision": "ABSTAIN",
+                "attempts": 1,
+                "refined_queries": [],
+                "retrieved_sources": [],
+                "retrieved_chunk_ids": [],
+                "attempt_history": [{"attempt": 1, "chunk_ids": [], "chunk_scores": [], "top_score": 0.0}],
+                "critic_evaluation": {"relevant": True, "grounded": True, "score": 1.0},
+                "usage": {"generator_calls": 0, "critic_calls": 0, "refiner_calls": 0, "total_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "latency_ms": 10.0,
+            },
+        ])
+
+        report = evaluate_pipeline("Agentic", lambda *a, **kw: next(outputs), self.mock_retriever, cases, top_k=2)
+        m = report["metrics"]
+
+        self.assertEqual(m["chunk_hit_rate"], 1.0)
+        self.assertEqual(m["refinement_chunk_improvement_rate"], 1.0)
+        self.assertEqual(m["refinement_recovery_rate"], 1.0)
+        self.assertEqual(m["avg_key_fact_recall"], 1.0)
+        self.assertEqual(m["total_llm_calls"], 7)
+        self.assertEqual(m["total_tokens"], 480)
+        self.assertAlmostEqual(m["p50_latency_ms"], 100.0)
+        self.assertGreater(m["p95_latency_ms"], 400.0)
+        self.assertEqual(set(report["by_category"].keys()), {"straightforward", "paraphrased", "unanswerable"})
+
+    @patch("evaluator.create_shared_client")
+    @patch("evaluator.evaluate_pipeline")
+    def test_compare_pipelines_reuses_single_shared_client(self, mock_eval, mock_create_client):
+        """Verify create_shared_client is invoked once and reused across both pipelines."""
+        fake_client = MagicMock()
+        mock_create_client.return_value = fake_client
+        mock_eval.return_value = {"metrics": {k: 0 for k in [
+            "acceptance_rate", "grounded_rate", "avg_key_fact_recall", "avg_critic_score",
+            "retrieval_hit_rate", "mrr", "chunk_hit_rate", "chunk_mrr", "chunk_recall",
+            "abstention_accuracy", "p50_latency_ms", "p95_latency_ms",
+        ]}, "by_category": {}, "case_results": []}
+
+        compare_pipelines(self.mock_retriever, benchmark_cases=[self.benchmark_cases[0]])
+
+        mock_create_client.assert_called_once()
+        self.assertEqual(mock_eval.call_count, 2)
+        for call in mock_eval.call_args_list:
+            self.assertIs(call.kwargs["client"], fake_client)
 
 
 if __name__ == "__main__":

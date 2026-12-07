@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 from vector_utils import build_vocabulary, text_to_vector
 from retriever import VectorRetriever, calculate_precision_at_k, calculate_reciprocal_rank
@@ -297,9 +298,12 @@ def run_pipeline():
     print("Milestone 8: End-to-End Evaluation (Traditional vs. Agentic RAG)")
     print("=" * 70 + "\n")
 
+    smoke_case_ids = {"sf_01", "para_01", "mc_02", "mh_01", "amb_01", "trap_01"}
+    smoke_cases = [c for c in DEFAULT_BENCHMARK_CASES if c.get("id") in smoke_case_ids]
+
     comparison = compare_pipelines(
         retriever=retriever,
-        benchmark_cases=DEFAULT_BENCHMARK_CASES,
+        benchmark_cases=smoke_cases,
         top_k=2,
         max_attempts=3,
     )
@@ -307,12 +311,121 @@ def run_pipeline():
     print("\nPer-Case Breakdown (Agentic RAG):")
     for case in comparison["agentic"]["case_results"]:
         print(
-            f"  - {case['id']:<24} | Decision: {case['decision']:<7} | "
-            f"Attempts: {case['attempts']} | Score: {case['critic_score']:.2f} | "
-            f"Grounded: {case['grounded']}"
+            f"  - {case['id']:<10} ({case['category']:<15}) | Decision: {case['decision']:<7} | "
+            f"Attempts: {case['attempts']} | FactRecall: {case['key_fact_recall']:.0%} | "
+            f"CriticScore: {case['critic_score']:.2f}"
         )
+    print("\nTip: Run 'python evaluator.py' to execute the full 40-question benchmark suite.")
     print("=" * 70 + "\n")
 
 
+def build_retriever() -> tuple[VectorRetriever, list[dict], list[str]] | tuple[None, list[dict], list[str]]:
+    """Loads documents, chunks text, generates TF embeddings, and returns an indexed VectorRetriever."""
+    documents = load_documents()
+    if not documents:
+        return None, [], []
+
+    all_chunks = []
+    for doc_name, content in documents.items():
+        raw_chunks = chunk_text(content)
+        for index, chunk in enumerate(raw_chunks):
+            all_chunks.append({
+                "chunk_id": f"{doc_name}_chunk_{index + 1}",
+                "source_document": doc_name,
+                "text": chunk
+            })
+
+    vocabulary = build_vocabulary([chunk["text"] for chunk in all_chunks])
+    for chunk in all_chunks:
+        chunk["embedding"] = text_to_vector(chunk["text"], vocabulary)
+
+    retriever = VectorRetriever(vocabulary=vocabulary)
+    retriever.index_chunks(all_chunks)
+    return retriever, all_chunks, vocabulary
+
+
+def _print_agentic_result(agent_result: dict) -> None:
+    """Formats and prints an Agentic RAG execution result and trace."""
+    print("Agentic Execution Summary:")
+    print(f"  - Final Decision:    {agent_result['decision']}")
+    print(f"  - Total Attempts:    {agent_result['total_attempts']}")
+    print(f"  - Final Answer:\n{agent_result['final_answer']}\n")
+
+    print("Structured Execution Trace:")
+    for trace in agent_result["execution_trace"]:
+        print(f"  [Attempt {trace['attempt']}]")
+        print(f"    - Query Used:         \"{trace['retrieval_query']}\"")
+        print(f"    - Chunks Retrieved:   {trace['chunks_retrieved']}")
+        print(f"    - Decision:           {trace['decision']}")
+        print(f"    - Critic Score:       {trace['critic_evaluation'].get('score', 0.0):.2f}")
+        print(f"    - Critic Feedback:    {trace['critic_evaluation'].get('feedback', '')}")
+        if trace["refined_query"]:
+            print(f"    - Next Refined Query: \"{trace['refined_query']}\"")
+        print("  " + "-" * 50)
+    print("=" * 70 + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Agentic RAG Pipeline (Mini RAG Lab) — CLI & Milestone Walkthrough"
+    )
+    parser.add_argument(
+        "--query",
+        type=str,
+        default="",
+        help="Run a specific user question instead of the full milestone walkthrough.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["traditional", "agentic"],
+        default="agentic",
+        help="Pipeline mode when --query is specified (default: agentic).",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="Compare Traditional vs. Agentic RAG side-by-side for --query.",
+    )
+    parser.add_argument("--top-k", type=int, default=2, help="Top-K chunks per retrieval call.")
+    parser.add_argument("--max-attempts", type=int, default=3, help="Max agentic retry attempts.")
+    args = parser.parse_args()
+
+    if not args.query and not args.compare:
+        run_pipeline()
+        return
+
+    retriever, all_chunks, vocabulary = build_retriever()
+    if retriever is None:
+        return
+
+    print(f"Indexed {len(all_chunks)} chunks | Vocabulary: {len(vocabulary)} terms\n")
+
+    if args.compare:
+        question = args.query or "How does BM25 improve upon TF-IDF?"
+        print("=== TRADITIONAL RAG (SINGLE-PASS) ===")
+        answer_question(retriever, question, top_k=args.top_k)
+        print("=== AGENTIC RAG (SELF-CORRECTING LOOP) ===")
+        agent_res = run_agent_loop(
+            retriever,
+            question,
+            top_k=args.top_k,
+            max_attempts=args.max_attempts,
+        )
+        _print_agentic_result(agent_res)
+    elif args.mode == "traditional":
+        answer_question(retriever, args.query, top_k=args.top_k)
+    else:
+        print("=" * 70)
+        print(f"Agentic RAG Query: \"{args.query}\"")
+        print("=" * 70 + "\n")
+        agent_res = run_agent_loop(
+            retriever,
+            args.query,
+            top_k=args.top_k,
+            max_attempts=args.max_attempts,
+        )
+        _print_agentic_result(agent_res)
+
+
 if __name__ == "__main__":
-    run_pipeline()
+    main()

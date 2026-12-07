@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from context_builder import NO_CONTEXT_MESSAGE
+from telemetry import record_llm_call, record_llm_response
 
 # Automatically load environment variables from a local .env file if present
 load_dotenv()
@@ -78,6 +79,7 @@ def generate_answer(
 
     # 6. Execute model call with strict system instructions
     try:
+        record_llm_call("generator")
         response = client.models.generate_content(
             model=selected_model,
             contents=user_prompt,
@@ -86,6 +88,7 @@ def generate_answer(
                 temperature=0.2,  # Low temperature for deterministic, factual grounding
             ),
         )
+        record_llm_response("generator", response)
 
         if response and response.text:
             return response.text.strip()
