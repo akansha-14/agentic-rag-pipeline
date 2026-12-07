@@ -1,6 +1,6 @@
 # Agentic RAG Pipeline
 
-[![Unit Tests](https://github.com/akansha-14/agentic-rag-pipeline/actions/workflows/tests.yml/badge.svg?branch=feature/agentic-rag)](https://github.com/akansha-14/agentic-rag-pipeline/actions/workflows/tests.yml)
+[![Unit Tests](https://github.com/akansha-14/agentic-rag-pipeline/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/akansha-14/agentic-rag-pipeline/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13-blue)
 ![Implementation](https://img.shields.io/badge/Custom%20Python%20Implementation-No%20RAG%20Frameworks-informational)
 ![Tests](https://img.shields.io/badge/Unit%20Tests-50%20Passing%20(Mocked)-brightgreen)
